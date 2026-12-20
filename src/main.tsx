@@ -16,19 +16,95 @@ interface LogItem {
 
 const names = [
   'Monster Ultra Paradise',
-  'Red Bull',
-  'Juice Monster Mango Loco'
+  'Monster Mango Loco',
+  'Monster Energy Original',
+  'Red Bull Classic',
+  'Red Bull Peach Edition',
+  'Red Bull Purple Edition',
+  'Neon Voltage',
 ];
+
+// Разбиваем название карточки и имя файла на нормализованные токены (слова)
+function tokenizeName(value: string): string[] {
+  return value
+    .toLowerCase()
+    .replace(/\.[a-z0-9]+$/i, '') // убираем расширение файла
+    .replace(/[^a-z0-9]+/g, ' ') // _, -, пробелы и т.п. -> пробел
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+// Считаем оценку совпадения между названием карточки и именем файла
+function scoreTextureMatch(drinkName: string, textureName: string): number {
+  const drinkTokens = tokenizeName(drinkName);
+  const fileTokens = tokenizeName(textureName);
+  if (drinkTokens.length === 0 || fileTokens.length === 0) return 0;
+
+  const drinkSet = new Set(drinkTokens);
+  const fileSet = new Set(fileTokens);
+
+  // 1. Точное совпадение набора слов после нормализации
+  if (drinkTokens.join('_') === fileTokens.join('_')) return 1000;
+
+  // 2. Количество общих слов
+  let common = 0;
+  for (const token of drinkSet) {
+    if (fileSet.has(token)) common += 1;
+  }
+  if (common === 0) return 0;
+
+  // 3. Штраф за лишние слова-модификаторы вкуса/издания в файле, которых нет в названии карточки
+  const variantModifiers = new Set([
+    'classic',
+    'peach',
+    'purple',
+    'ultra',
+    'paradise',
+    'mango',
+    'loco',
+    'original',
+    'juiced',
+    'green',
+    'edition',
+  ]);
+
+  let extraVariantPenalty = 0;
+  for (const token of fileSet) {
+    if (!drinkSet.has(token) && variantModifiers.has(token)) {
+      extraVariantPenalty += 3;
+    }
+  }
+
+  // 4. Учитываем покрытие названия карточки и точность совпадения имени файла
+  const coverage = common / drinkSet.size;
+  const precision = common / fileSet.size;
+
+  return common * 10 + coverage * 25 + precision * 15 - extraVariantPenalty;
+}
 
 const sideTextures = textures.filter((texture) => !/cap|lid|top|bottom|base|dno|krysh/i.test(texture.name));
 const topTextureFile = textures.find((texture) => /cap|lid|top|krysh/i.test(texture.name));
 const bottomTextureFile = textures.find((texture) => /bottom|base|dno/i.test(texture.name));
 const greenTexture = sideTextures.find((texture) => /monster.?green|green.?monster/i.test(texture.name));
-const sidePathFor = (index: number) => {
-  if (!sideTextures.length) return '';
-  if (index === 0 && greenTexture) return greenTexture.url;
-  return sideTextures[index % sideTextures.length].url;
-};
+
+// Ищем текстуру с максимальным баллом совпадения по названию карточки и имени файла
+function sidePathFor(name: string): string {
+  let bestUrl = '';
+  let bestScore = 0;
+
+  for (const texture of sideTextures) {
+    const score = scoreTextureMatch(name, texture.name);
+    if (score > bestScore) {
+      bestScore = score;
+      bestUrl = texture.url;
+    }
+  }
+
+  // Порог отсечения, чтобы не подставлять случайную банку при слабом совпадении
+  return bestScore >= 15 ? bestUrl : '';
+}
+
 function makeCapTexture(image: HTMLImageElement) {
   const size = Math.min(image.naturalWidth, image.naturalHeight);
   const insetX = (image.naturalWidth - size) / 2;
@@ -56,9 +132,8 @@ function makeCapTexture(image: HTMLImageElement) {
   return texture;
 }
 
-function Can({ index = 0 }: { index?: number }) {
-  const sidePath = sidePathFor(index);
-  const sideTexture = useLoader(TextureLoader, sidePath);
+function Can({ textureUrl }: { textureUrl: string }) {
+  const sideTexture = useLoader(TextureLoader, textureUrl);
   const [topSource, bottomSource] = useLoader(TextureLoader, [
     topTextureFile?.url || '',
     bottomTextureFile?.url || '',
@@ -112,20 +187,6 @@ function Can({ index = 0 }: { index?: number }) {
         <meshStandardMaterial color="#aeb8b8" metalness={0.96} roughness={0.25} />
       </mesh>
 
-      {/* Simple embossed pull tab */}
-      <mesh position={[0, 1.23, 0.09]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.115, 0.018, 10, 40]} />
-        <meshStandardMaterial color="#687476" metalness={0.96} roughness={0.22} />
-      </mesh>
-      <mesh position={[0, 1.232, 0.09]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.085, 0.008, 8, 40]} />
-        <meshStandardMaterial color="#d0d6d4" metalness={0.96} roughness={0.2} />
-      </mesh>
-      <mesh position={[0, 1.234, 0.16]} rotation={[Math.PI / 2, 0, 0]}>
-        <boxGeometry args={[0.04, 0.14, 0.012]} />
-        <meshStandardMaterial color="#c3cbca" metalness={0.96} roughness={0.2} />
-      </mesh>
-
       <OrbitControls autoRotate autoRotateSpeed={0.8} enableZoom={false} enableDamping dampingFactor={0.08} />
     </>
   );
@@ -142,6 +203,15 @@ function App() {
       return [];
     }
   });
+
+  const activeName = names[drink] ?? names[0];
+  // Вычисляем текстуру для 3D-банки один раз через useMemo
+  const activeTextureUrl = useMemo(() => {
+    return sidePathFor(activeName) || greenTexture?.url || sideTextures[0]?.url || '';
+  }, [activeName]);
+
+  const totalCountLabel = String(names.length).padStart(2, '0');
+  const currentCountLabel = String(drink + 1).padStart(2, '0');
 
   function add(name: string) {
     const updated = [
@@ -171,17 +241,17 @@ function App() {
             <p>Energy, by design. Explore the can, compare the chemistry, keep your own tasting log.</p>
             <button className="lime" onClick={() => setPage('Catalog')}>Explore the lineup ↗</button>
             <div className="stats">
-              <span>06 <small>CURATED CANS</small></span>
+              <span>{totalCountLabel} <small>CURATED CANS</small></span>
               <span>360° <small>TURN THE CAN</small></span>
             </div>
           </div>
           <div className="can">
-            {sideTextures.length > 0 && topTextureFile && bottomTextureFile ? (
+            {activeTextureUrl && topTextureFile && bottomTextureFile ? (
               <Canvas camera={{ position: [0, 0, 4], fov: 36 }} fallback={<p className="canvas-error">WebGL недоступен в этом браузере</p>}>
-                <Can index={drink} />
+                <Can textureUrl={activeTextureUrl} />
               </Canvas>
             ) : <p>Place JPEG label textures in public/textures.</p>}
-            <label>0{drink + 1} / 06 — {names[drink]}</label>
+            <label>{currentCountLabel} / {totalCountLabel} — {activeName}</label>
           </div>
         </section>
         <div className="bar">
@@ -192,10 +262,15 @@ function App() {
         <div className="grid">
           {names.filter((name) => name.toLowerCase().includes(query.toLowerCase())).map((name) => {
             const index = names.indexOf(name);
+            const imageUrl = sidePathFor(name);
             return (
               <article className="drink-card" key={name} onClick={() => { setDrink(index); setPage('Detail'); }}>
                 <div className="drink-image">
-                  <img src={sidePathFor(index)} alt={`${name} can artwork`} loading="lazy" decoding="async" />
+                  {imageUrl ? (
+                    <img src={imageUrl} alt={`${name} can artwork`} loading="lazy" decoding="async" />
+                  ) : (
+                    <span className="missing-art">Add a matching image in textures</span>
+                  )}
                   <span className="drink-volume">500 ML</span>
                 </div>
                 <div className="drink-info">
@@ -217,8 +292,3 @@ function App() {
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
-
-
-
-
-
