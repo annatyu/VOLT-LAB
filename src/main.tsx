@@ -16,11 +16,8 @@ interface LogItem {
 
 const names = [
   'Monster Ultra Paradise',
-  'Monster Mango Loco',
-  'Monster Energy Original',
-  'Red Bull Classic',
-  'Red Bull Purple Edition',
-  'Neon Voltage',
+  'Red Bull',
+  'Juice Monster Mango Loco'
 ];
 
 const sideTextures = textures.filter((texture) => !/cap|lid|top|bottom|base|dno|krysh/i.test(texture.name));
