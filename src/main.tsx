@@ -8,6 +8,7 @@ import './style.css';
 import { textures } from 'virtual:texture-manifest';
 import { GoogleAuthModal, type UserProfile } from './GoogleAuthModal';
 import { TastingModal, type LogItem } from './TastingModal';
+import { FiltersBar, type BrandFilter, type RatingFilter } from './FiltersBar.tsx';
 
 
 const names = [
@@ -226,6 +227,21 @@ function App() {
     return [];
   }
 });
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [brandFilter, setBrandFilter] = useState<BrandFilter>('All');
+  const [onlyInLog, setOnlyInLog] = useState(false);
+  const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all');
+
+  const activeFiltersCount =
+    page === 'My log'
+      ? Number(ratingFilter !== 'all')
+      : Number(brandFilter !== 'All') + Number(onlyInLog);
+
+  function resetFilters() {
+    setBrandFilter('All');
+    setOnlyInLog(false);
+    setRatingFilter('all');
+  }
 
 
   // Автоматически загружаем дневник при входе, выходе или смене аккаунта
@@ -285,19 +301,20 @@ function App() {
   }
 
 
-  function handleSaveLog(id: string, rating: number, note: string) {
+    function handleSaveLog(id: string, rating: number, note: string) {
     const updated = logs.map((item) =>
       item.id === id ? { ...item, rating, note } : item,
     );
     setLogs(updated);
-    localStorage.setItem('logs', JSON.stringify(updated));
+    localStorage.setItem(storageKey, JSON.stringify(updated));
   }
 
   function handleDeleteLog(id: string) {
     const updated = logs.filter((item) => item.id !== id);
     setLogs(updated);
-    localStorage.setItem('logs', JSON.stringify(updated));
+    localStorage.setItem(storageKey, JSON.stringify(updated));
   }
+
 
   const editingItem = logs.find((item) => item.id === editingLogId) || null;
 
@@ -351,13 +368,35 @@ function App() {
             ) : <p>Place JPEG label textures in public/textures.</p>}
             <label>{currentCountLabel} / {totalCountLabel} — {activeName}</label>
           </div>
-        </section>
+                </section>
+
         <div className="bar">
           <h2>{page === 'My log' ? 'Your tasting log' : 'The lineup'}</h2>
-          <input placeholder="Search…" value={query} onChange={(event) => setQuery(event.target.value)} />
-          <button>FILTERS +</button>
+          <input
+            placeholder="Search…"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <button
+            className={activeFiltersCount > 0 ? 'lime' : undefined}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+          >
+            {isFiltersOpen ? 'FILTERS −' : 'FILTERS +'}
+            {activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ''}
+          </button>
         </div>
 
+        <FiltersBar
+          isOpen={isFiltersOpen}
+          isMyLog={page === 'My log'}
+          brandFilter={brandFilter}
+          onlyInLog={onlyInLog}
+          ratingFilter={ratingFilter}
+          onBrandChange={setBrandFilter}
+          onOnlyInLogChange={setOnlyInLog}
+          onRatingChange={setRatingFilter}
+          onReset={resetFilters}
+        />
                {page === 'My log' ? (
           logs.length === 0 ? (
             <p style={{ opacity: 0.75, padding: '24px 0' }}>
@@ -365,9 +404,17 @@ function App() {
             </p>
           ) : (
             <div className="grid">
-              {logs
-                .filter((item) => item.name.toLowerCase().includes(query.toLowerCase()))
-                .map((item) => {
+                          {logs
+              .filter((item) => {
+                const matchesQuery = item.name.toLowerCase().includes(query.toLowerCase());
+                if (!matchesQuery) return false;
+                if (ratingFilter === '5') return item.rating === 5;
+                if (ratingFilter === '4plus') return item.rating >= 4;
+                if (ratingFilter === 'unrated') return item.rating === 0;
+                return true;
+              })
+              .map((item) => {
+
                   const imageUrl = sidePathFor(item.name);
                   const starsLabel =
                     item.rating > 0
@@ -420,8 +467,22 @@ function App() {
         ) : (
           <div className="grid">
             {names
-              .filter((name) => name.toLowerCase().includes(query.toLowerCase()))
-              .map((name) => {
+            .filter((name) => {
+              const matchesQuery = name.toLowerCase().includes(query.toLowerCase());
+              if (!matchesQuery) return false;
+
+              if (brandFilter !== 'All' && !name.toLowerCase().includes(brandFilter.toLowerCase())) {
+                return false;
+              }
+
+              if (onlyInLog && !logs.some((item) => item.name === name)) {
+                return false;
+              }
+
+              return true;
+            })
+            .map((name) => {
+
                 const index = names.indexOf(name);
                 const imageUrl = sidePathFor(name);
                 const isInLog = logs.some((item) => item.name === name);
