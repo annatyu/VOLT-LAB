@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Canvas, useLoader } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
@@ -6,15 +6,9 @@ import { CanvasTexture, RepeatWrapping, SRGBColorSpace, TextureLoader } from 'th
 import './style.css';
 /// <reference path="./virtual-texture-manifest.d.ts" />
 import { textures } from 'virtual:texture-manifest';
-import { DemoLoginModal } from './DemoLoginModal';
 import { GoogleAuthModal, type UserProfile } from './GoogleAuthModal';
+import { TastingModal, type LogItem } from './TastingModal';
 
-interface LogItem {
-  name: string;
-  score: number;
-  date: string;
-  note: string;
-}
 
 const names = [
   'Monster Ultra Paradise',
@@ -205,6 +199,9 @@ function App() {
   });
   const [isLoginOpen, setIsLoginOpen] = useState(false);
 
+  // Отдельный ключ хранения для каждого Google-аккаунта
+  const storageKey = user ? `logs_${user.email}` : 'logs_guest';
+
   function handleGoogleLogin(profile: UserProfile) {
     setUser(profile);
     localStorage.setItem('volt_user', JSON.stringify(profile));
@@ -214,18 +211,41 @@ function App() {
   function handleLogout() {
     setUser(null);
     localStorage.removeItem('volt_user');
+    if (page === 'My log') setPage('Discover');
   }
 
   const [page, setPage] = useState('Discover');
   const [query, setQuery] = useState('');
   const [drink, setDrink] = useState(0);
+  const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [logs, setLogs] = useState<LogItem[]>(() => {
+  try {
+    const key = user ? `logs_${user.email || user.name}` : 'logs_guest';
+    return JSON.parse(localStorage.getItem(key) || '[]') as LogItem[];
+  } catch {
+    return [];
+  }
+});
+
+
+  // Автоматически загружаем дневник при входе, выходе или смене аккаунта
+  useEffect(() => {
     try {
-      return JSON.parse(localStorage.getItem('logs') || '[]') as LogItem[];
+      const parsed = JSON.parse(localStorage.getItem(storageKey) || '[]') as Array<Partial<LogItem>>;
+      setLogs(
+        parsed.map((item, idx) => ({
+          id: item.id || `legacy-${idx}-${Date.now()}`,
+          name: item.name || 'Unknown Drink',
+          rating: typeof item.rating === 'number' ? item.rating : 0,
+          date: item.date || new Date().toLocaleDateString(),
+          note: item.note || '',
+        })),
+      );
     } catch {
-      return [];
+      setLogs([]);
     }
-  });
+  }, [storageKey]);
+
 
   const activeName = names[drink] ?? names[0];
   // Вычисляем текстуру для 3D-банки один раз через useMemo
@@ -236,14 +256,50 @@ function App() {
   const totalCountLabel = String(names.length).padStart(2, '0');
   const currentCountLabel = String(drink + 1).padStart(2, '0');
 
-  function add(name: string) {
-    const updated = [
-      { name, score: 9, date: new Date().toLocaleDateString(), note: 'Bright, crisp finish.' },
-      ...logs,
-    ];
+  function toggleMyLog(name: string) {
+    // Если пользователь не авторизован — открываем окно входа через Google
+    if (!user) {
+      setIsLoginOpen(true);
+      return;
+    }
+
+    const exists = logs.some((item) => item.name === name);
+
+    if (exists) {
+      const updated = logs.filter((item) => item.name !== name);
+      setLogs(updated);
+      localStorage.setItem(storageKey, JSON.stringify(updated));
+      return;
+    }
+
+    const newEntry: LogItem = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name,
+      rating: 0,
+      date: new Date().toLocaleDateString(),
+      note: '',
+    };
+    const updated = [newEntry, ...logs];
+    setLogs(updated);
+    localStorage.setItem(storageKey, JSON.stringify(updated));
+  }
+
+
+  function handleSaveLog(id: string, rating: number, note: string) {
+    const updated = logs.map((item) =>
+      item.id === id ? { ...item, rating, note } : item,
+    );
     setLogs(updated);
     localStorage.setItem('logs', JSON.stringify(updated));
   }
+
+  function handleDeleteLog(id: string) {
+    const updated = logs.filter((item) => item.id !== id);
+    setLogs(updated);
+    localStorage.setItem('logs', JSON.stringify(updated));
+  }
+
+  const editingItem = logs.find((item) => item.id === editingLogId) || null;
 
   return (
     <>
@@ -251,9 +307,12 @@ function App() {
   <b>⚡ VOLT / LAB</b>
   <nav>
     {['Discover', 'Catalog', 'My log'].map((item) => (
-      <button key={item} onClick={() => setPage(item)}>{item}</button>
+      <button key={item} onClick={() => setPage(item)}>
+        {item === 'My log' ? `My log (${logs.length})` : item}
+      </button>
     ))}
   </nav>
+
   {user ? (
   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
     {user.picture && (
@@ -295,44 +354,132 @@ function App() {
         </section>
         <div className="bar">
           <h2>{page === 'My log' ? 'Your tasting log' : 'The lineup'}</h2>
-          <input placeholder="Search the lineup…" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <input placeholder="Search…" value={query} onChange={(event) => setQuery(event.target.value)} />
           <button>FILTERS +</button>
         </div>
-        <div className="grid">
-          {names.filter((name) => name.toLowerCase().includes(query.toLowerCase())).map((name) => {
-            const index = names.indexOf(name);
-            const imageUrl = sidePathFor(name);
-            return (
-              <article className="drink-card" key={name} onClick={() => { setDrink(index); setPage('Detail'); }}>
-                <div className="drink-image">
-                  {imageUrl ? (
-                    <img src={imageUrl} alt={`${name} can artwork`} loading="lazy" decoding="async" />
-                  ) : (
-                    <span className="missing-art">Add a matching image in textures</span>
-                  )}
-                  <span className="drink-volume">500 ML</span>
-                </div>
-                <div className="drink-info">
-                  <small>ENERGY · {String(index + 1).padStart(2, '0')}</small>
-                  <h3>{name}</h3>
-                  <p>160 mg caffeine · 0 g sugar</p>
-                  <button onClick={(event) => { event.stopPropagation(); add(name); }}>＋ Add tasting</button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-        {page === 'My log' && logs.map((item, index) => (
-          <p key={`${item.date}-${item.name}-${index}`}>{item.date} · {item.name} · {item.score}/10 — {item.note}</p>
-        ))}
+
+               {page === 'My log' ? (
+          logs.length === 0 ? (
+            <p style={{ opacity: 0.75, padding: '24px 0' }}>
+              В вашем дневнике пока пусто. Нажмите <strong>＋ Add tasting</strong> на любой банке в каталоге!
+            </p>
+          ) : (
+            <div className="grid">
+              {logs
+                .filter((item) => item.name.toLowerCase().includes(query.toLowerCase()))
+                .map((item) => {
+                  const imageUrl = sidePathFor(item.name);
+                  const starsLabel =
+                    item.rating > 0
+                      ? '★'.repeat(item.rating) + '☆'.repeat(5 - item.rating)
+                      : '☆☆☆☆☆ (без оценки)';
+
+                  return (
+                    <article
+                      className="drink-card"
+                      key={item.id}
+                      onClick={() => setEditingLogId(item.id)}
+                      style={{ cursor: 'pointer' }}
+                    >
+                      <div className="drink-image">
+                        {imageUrl ? (
+                          <img src={imageUrl} alt={`${item.name} can artwork`} loading="lazy" decoding="async" />
+                        ) : (
+                          <span className="missing-art">No artwork</span>
+                        )}
+                        <span className="drink-volume">{item.date}</span>
+                      </div>
+                      <div className="drink-info">
+                        <small
+                            style={{
+                              color: '#c8ff2e',
+                              fontSize: '20px',
+                              letterSpacing: '2px',
+                              lineHeight: 1.2,
+                            }}
+                          >
+                            {starsLabel}
+                          </small>
+
+                        <h3>{item.name}</h3>
+                        <p>{item.note ? item.note : 'Нажмите на карточку, чтобы поставить оценку и оставить отзыв'}</p>
+                        <button
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setEditingLogId(item.id);
+                          }}
+                        >
+                          ✎ Оценить / Комментарий
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+            </div>
+          )
+        ) : (
+          <div className="grid">
+            {names
+              .filter((name) => name.toLowerCase().includes(query.toLowerCase()))
+              .map((name) => {
+                const index = names.indexOf(name);
+                const imageUrl = sidePathFor(name);
+                const isInLog = logs.some((item) => item.name === name);
+
+                return (
+                  <article
+                    className="drink-card"
+                    key={name}
+                    onClick={() => {
+                      setDrink(index);
+                      setPage('Detail');
+                    }}
+                  >
+                    <div className="drink-image">
+                      {imageUrl ? (
+                        <img src={imageUrl} alt={`${name} can artwork`} loading="lazy" decoding="async" />
+                      ) : (
+                        <span className="missing-art">Add a matching image in textures</span>
+                      )}
+                      <span className="drink-volume">500 ML</span>
+                    </div>
+                    <div className="drink-info">
+                      <small>ENERGY · {String(index + 1).padStart(2, '0')}</small>
+                      <h3>{name}</h3>
+                      <p>160 mg caffeine · 0 g sugar</p>
+                      <button
+                        className={isInLog ? 'lime' : undefined}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          toggleMyLog(name);
+                        }}
+                      >
+                        {isInLog ? '✓ In My Log' : '＋ Add tasting'}
+                      </button>
+
+                    </div>
+                  </article>
+                );
+              })}
+          </div>
+        )}
       </main>
-    
-<GoogleAuthModal
-  isOpen={isLoginOpen}
-  onClose={() => setIsLoginOpen(false)}
-  onSuccess={handleGoogleLogin}
-/>
-</>
+
+
+      <TastingModal
+        item={editingItem}
+        imageUrl={editingItem ? sidePathFor(editingItem.name) : undefined}
+        onClose={() => setEditingLogId(null)}
+        onSave={handleSaveLog}
+        onDelete={handleDeleteLog}
+      />
+
+      <GoogleAuthModal
+        isOpen={isLoginOpen}
+        onClose={() => setIsLoginOpen(false)}
+        onSuccess={handleGoogleLogin}
+      />
+    </>
   );
 }
 
