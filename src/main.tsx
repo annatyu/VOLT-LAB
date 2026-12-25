@@ -6,6 +6,8 @@ import { CanvasTexture, RepeatWrapping, SRGBColorSpace, TextureLoader } from 'th
 import './style.css';
 /// <reference path="./virtual-texture-manifest.d.ts" />
 import { textures } from 'virtual:texture-manifest';
+import { DemoLoginModal } from './DemoLoginModal';
+import { GoogleAuthModal, type UserProfile } from './GoogleAuthModal';
 
 interface LogItem {
   name: string;
@@ -193,6 +195,27 @@ function Can({ textureUrl }: { textureUrl: string }) {
 }
 
 function App() {
+  const [user, setUser] = useState<UserProfile | null>(() => {
+    try {
+      const saved = localStorage.getItem('volt_user');
+      return saved ? (JSON.parse(saved) as UserProfile) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [isLoginOpen, setIsLoginOpen] = useState(false);
+
+  function handleGoogleLogin(profile: UserProfile) {
+    setUser(profile);
+    localStorage.setItem('volt_user', JSON.stringify(profile));
+    setIsLoginOpen(false);
+  }
+
+  function handleLogout() {
+    setUser(null);
+    localStorage.removeItem('volt_user');
+  }
+
   const [page, setPage] = useState('Discover');
   const [query, setQuery] = useState('');
   const [drink, setDrink] = useState(0);
@@ -225,14 +248,30 @@ function App() {
   return (
     <>
       <header>
-        <b>⚡ VOLT / LAB</b>
-        <nav>
-          {['Discover', 'Catalog', 'My log'].map((item) => (
-            <button key={item} onClick={() => setPage(item)}>{item}</button>
-          ))}
-        </nav>
-        <button className="lime">DEMO LOGIN ↗</button>
-      </header>
+  <b>⚡ VOLT / LAB</b>
+  <nav>
+    {['Discover', 'Catalog', 'My log'].map((item) => (
+      <button key={item} onClick={() => setPage(item)}>{item}</button>
+    ))}
+  </nav>
+  {user ? (
+  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+    {user.picture && (
+      <img
+        src={user.picture}
+        alt={user.name}
+        style={{ width: 28, height: 28, borderRadius: '50%' }}
+      />
+    )}
+    <span style={{ fontSize: '13px', opacity: 0.9 }}>{user.name}</span>
+    <button onClick={handleLogout}>Выйти</button>
+  </div>
+) : (
+  <button className="lime" onClick={() => setIsLoginOpen(true)}>
+    SIGN IN WITH GOOGLE ↗
+  </button>
+)}
+</header>
       <main>
         <section className="hero">
           <div>
@@ -287,7 +326,13 @@ function App() {
           <p key={`${item.date}-${item.name}-${index}`}>{item.date} · {item.name} · {item.score}/10 — {item.note}</p>
         ))}
       </main>
-    </>
+    
+<GoogleAuthModal
+  isOpen={isLoginOpen}
+  onClose={() => setIsLoginOpen(false)}
+  onSuccess={handleGoogleLogin}
+/>
+</>
   );
 }
 
