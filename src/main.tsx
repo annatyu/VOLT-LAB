@@ -9,6 +9,8 @@ import { textures } from 'virtual:texture-manifest';
 import { GoogleAuthModal, type UserProfile } from './GoogleAuthModal';
 import { TastingModal, type LogItem } from './TastingModal';
 import { FiltersBar, type BrandFilter, type RatingFilter } from './FiltersBar.tsx';
+import { DRINKS_CATALOG, type DrinkSpec } from './drinksData';
+import { DrinkDetailModal } from './DrinkDetailModal';
 
 
 const names = [
@@ -263,14 +265,19 @@ function App() {
   }, [storageKey]);
 
 
-  const activeName = names[drink] ?? names[0];
+   const [detailDrink, setDetailDrink] = useState<DrinkSpec | null>(null);
+
+  const activeDrinkSpec = DRINKS_CATALOG[drink] ?? DRINKS_CATALOG[0];
+  const activeName = activeDrinkSpec.name;
+
   // Вычисляем текстуру для 3D-банки один раз через useMemo
   const activeTextureUrl = useMemo(() => {
     return sidePathFor(activeName) || greenTexture?.url || sideTextures[0]?.url || '';
   }, [activeName]);
 
-  const totalCountLabel = String(names.length).padStart(2, '0');
+  const totalCountLabel = String(DRINKS_CATALOG.length).padStart(2, '0');
   const currentCountLabel = String(drink + 1).padStart(2, '0');
+
 
   function toggleMyLog(name: string) {
     // Если пользователь не авторизован — открываем окно входа через Google
@@ -465,64 +472,64 @@ function App() {
             </div>
           )
         ) : (
-          <div className="grid">
-            {names
-            .filter((name) => {
-              const matchesQuery = name.toLowerCase().includes(query.toLowerCase());
-              if (!matchesQuery) return false;
+                    <div className="grid">
+            {DRINKS_CATALOG
+              .filter((item) => {
+                const matchesQuery = item.name.toLowerCase().includes(query.toLowerCase());
+                if (!matchesQuery) return false;
 
-              if (brandFilter !== 'All' && !name.toLowerCase().includes(brandFilter.toLowerCase())) {
-                return false;
-              }
+                if (brandFilter !== 'All' && item.brand !== brandFilter) {
+                  return false;
+                }
 
-              if (onlyInLog && !logs.some((item) => item.name === name)) {
-                return false;
-              }
+                if (onlyInLog && !logs.some((logItem) => logItem.name === item.name)) {
+                  return false;
+                }
 
-              return true;
-            })
-            .map((name) => {
-
-                const index = names.indexOf(name);
-                const imageUrl = sidePathFor(name);
-                const isInLog = logs.some((item) => item.name === name);
+                return true;
+              })
+              .map((item, idx) => {
+                const fullIndex = DRINKS_CATALOG.findIndex((d) => d.id === item.id);
+                const imageUrl = sidePathFor(item.name);
+                const isInLog = logs.some((logItem) => logItem.name === item.name);
 
                 return (
                   <article
                     className="drink-card"
-                    key={name}
+                    key={item.id}
                     onClick={() => {
-                      setDrink(index);
-                      setPage('Detail');
+                      setDrink(fullIndex >= 0 ? fullIndex : idx);
+                      setDetailDrink(item);
                     }}
+                    style={{ cursor: 'pointer' }}
                   >
                     <div className="drink-image">
                       {imageUrl ? (
-                        <img src={imageUrl} alt={`${name} can artwork`} loading="lazy" decoding="async" />
+                        <img src={imageUrl} alt={`${item.name} can artwork`} loading="lazy" decoding="async" />
                       ) : (
                         <span className="missing-art">Add a matching image in textures</span>
                       )}
-                      <span className="drink-volume">500 ML</span>
+                      <span className="drink-volume">{item.volumeMl} ML · {item.priceRub} ₽</span>
                     </div>
                     <div className="drink-info">
-                      <small>ENERGY · {String(index + 1).padStart(2, '0')}</small>
-                      <h3>{name}</h3>
-                      <p>160 mg caffeine · 0 g sugar</p>
+                      <small>{item.brand.toUpperCase()} · {String(fullIndex + 1).padStart(2, '0')}</small>
+                      <h3>{item.name}</h3>
+                      <p>{item.caffeineMg} mg caffeine · {item.sugarG} g sugar</p>
                       <button
                         className={isInLog ? 'lime' : undefined}
                         onClick={(event) => {
                           event.stopPropagation();
-                          toggleMyLog(name);
+                          toggleMyLog(item.name);
                         }}
                       >
                         {isInLog ? '✓ In My Log' : '＋ Add tasting'}
                       </button>
-
                     </div>
                   </article>
                 );
               })}
           </div>
+
         )}
       </main>
 
@@ -533,6 +540,13 @@ function App() {
         onClose={() => setEditingLogId(null)}
         onSave={handleSaveLog}
         onDelete={handleDeleteLog}
+      />
+      <DrinkDetailModal
+        drink={detailDrink}
+        imageUrl={detailDrink ? sidePathFor(detailDrink.name) : undefined}
+        isInLog={detailDrink ? logs.some((item) => item.name === detailDrink.name) : false}
+        onClose={() => setDetailDrink(null)}
+        onToggleLog={toggleMyLog}
       />
 
       <GoogleAuthModal
