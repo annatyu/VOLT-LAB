@@ -11,6 +11,7 @@ import { TastingModal, type LogItem } from './TastingModal';
 import { FiltersBar, type BrandFilter, type RatingFilter } from './FiltersBar.tsx';
 import { DRINKS_CATALOG, type DrinkSpec } from './drinksData';
 import { DrinkDetailModal } from './DrinkDetailModal';
+import { DailyNormCalculator } from './DailyNormCalculator';
 
 
 const names = [
@@ -405,12 +406,15 @@ function App() {
           onReset={resetFilters}
         />
                {page === 'My log' ? (
-          logs.length === 0 ? (
-            <p style={{ opacity: 0.75, padding: '24px 0' }}>
-              В вашем дневнике пока пусто. Нажмите <strong>＋ Add tasting</strong> на любой банке в каталоге!
-            </p>
-          ) : (
-            <div className="grid">
+          <>
+         <DailyNormCalculator logs={logs} />
+
+         {logs.length === 0 ? (
+           <p style={{ opacity: 0.75, padding: '24px 0' }}>
+             В вашем дневнике пока пусто. Нажмите <strong>＋ Add tasting</strong> на любой банке в каталоге!
+           </p>
+         ) : (
+           <div className="grid">
                           {logs
               .filter((item) => {
                 const matchesQuery = item.name.toLowerCase().includes(query.toLowerCase());
@@ -470,7 +474,8 @@ function App() {
                   );
                 })}
             </div>
-          )
+          )}
+          </>
         ) : (
                     <div className="grid">
             {DRINKS_CATALOG
