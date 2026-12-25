@@ -14,16 +14,6 @@ import { DrinkDetailModal } from './DrinkDetailModal';
 import { DailyNormCalculator } from './DailyNormCalculator';
 
 
-const names = [
-  'Monster Ultra Paradise',
-  'Monster Mango Loco',
-  'Monster Energy Original',
-  'Red Bull Classic',
-  'Red Bull Peach Edition',
-  'Red Bull Purple Edition',
-  'Neon Voltage',
-];
-
 // Разбиваем название карточки и имя файла на нормализованные токены (слова)
 function tokenizeName(value: string): string[] {
   return value
